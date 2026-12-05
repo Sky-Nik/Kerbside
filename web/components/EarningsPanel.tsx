@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { aud } from "@/lib/fmt";
-import { bucketOf, inBucket, series, shift, type Bucket, type View } from "@/lib/periods";
+import { bucketOf, inBucket, series, shift, weekShares, type Bucket, type View } from "@/lib/periods";
 import { Icon } from "./Icon";
 import { PlatformTile } from "./PlatformTile";
 import { PeriodSelect } from "./PeriodSelect";
@@ -8,7 +8,7 @@ import { Tip } from "./Tip";
 import { HELP } from "@/lib/help";
 import { fyOf, platformMonth, setAside } from "@/lib/tax";
 
-export type EarningEntry = { start_date: string; platform: string; lines: Record<string, number>; fees?: Record<string, number> | null; hours?: number | null; km?: number | null };
+export type EarningEntry = { start_date: string; end_date?: string | null; platform: string; lines: Record<string, number>; fees?: Record<string, number> | null; hours?: number | null; km?: number | null };
 export type SpendItem = { date: string; amount: number; gst: number; deductible: number };
 export type PastYear = { fy: string; net: number; gross: number; expenses: number; wages: number; source: string };
 
@@ -30,12 +30,15 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
   const now = bucketOf(view, today);
   const href = (v: View, b: Bucket) => `/?view=${v}&at=${b.start}`;
 
+  // Share of an entry in a period: weeks split multi-week entries (monthly summaries) by days; months and years count by start date
+  const part = (e: EarningEntry, b: Bucket) => view === "week"
+    ? weekShares(e.start_date, e.end_date).find(([w]) => w === b.start)?.[1] ?? 0
+    : inBucket(b, e.start_date) ? 1 : 0;
   const total = (b: Bucket) => {
     // A past year with a lodged return (or annual summary) uses that document: it's the official record.
     const doc = view === "year" && b.key !== now.key ? pastYears.find((p) => p.fy === b.key) : undefined;
     if (doc) return { amount: doc.net, from: doc };
-    const rows = entries.filter((e) => inBucket(b, e.start_date));
-    return { amount: rows.reduce((s, e) => s + earned(e), 0), from: null as PastYear | null };
+    return { amount: entries.reduce((s, e) => s + earned(e) * part(e, b), 0), from: null as PastYear | null };
   };
 
   // Years: from the earliest year with any data up to this year
@@ -47,7 +50,11 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
   const max = Math.max(1, ...values);
 
   const cur = total(sel);
-  const rows = entries.filter((e) => inBucket(sel, e.start_date));
+  // This period's entries, scaled to the share that falls in it
+  const scale = (r: Record<string, number> | null | undefined, k: number) => Object.fromEntries(Object.entries(r ?? {}).map(([n, v]) => [n, (Number(v) || 0) * k]));
+  const rows = entries.map((e) => ({ e, k: part(e, sel) })).filter((x) => x.k > 0).map(({ e, k }) => ({
+    ...e, lines: scale(e.lines, k), fees: scale(e.fees, k), hours: e.hours != null ? Number(e.hours) * k : null, km: e.km != null ? Number(e.km) * k : null,
+  }));
   const byPlatform = [...new Set(rows.map((e) => e.platform))]
     .map((p) => ({ p, v: rows.filter((e) => e.platform === p).reduce((s, e) => s + earned(e), 0) }))
     .sort((a, b) => b.v - a.v);

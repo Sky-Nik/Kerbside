@@ -38,7 +38,7 @@ const s = summarise(year, {
 });
 const r: ReportData = {
   fy, year, email: "driver@example.com", name: "Sample Driver", abn: "60450083021",
-  income: incomeRows.map((e) => ({ ...e, q: quarterOf(e.start_date), calc: platformMonth(e.platform, e.lines, e.fees, true) })),
+  income: incomeRows.map((e) => ({ ...e, source_document_id: null, q: quarterOf(e.start_date), calc: platformMonth(e.platform, e.lines, e.fees, true) })),
   expenses: expenseRows.map((e) => ({ ...e, q: quarterOf(e.date), calc: expenseCalc(e.amount, e.category, year.pct, quarterOf(e.date), true) })),
   trips, carTx: [], s, generated: "2026-11-14",
 };

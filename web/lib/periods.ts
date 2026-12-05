@@ -45,3 +45,12 @@ export function defaultWeekAt(today: string, entryStarts: string[]): string {
   const { start, end } = bucketOf("week", today);
   return entryStarts.some((d) => d >= start && d <= end) ? today : addDays(today, -7);
 }
+
+/** How an entry splits across Monday-weeks, by days: a monthly summary spreads over the weeks it covers. */
+export function weekShares(start: string, end?: string | null): [string, number][] {
+  const last = end && end > start ? end : start;
+  const days = Math.round((Date.parse(last) - Date.parse(start)) / 86400000) + 1;
+  const out = new Map<string, number>();
+  for (let d = start; d <= last; d = addDays(d, 1)) { const w = mondayOf(d); out.set(w, (out.get(w) ?? 0) + 1); }
+  return [...out].map(([w, n]) => [w, n / days]);
+}

@@ -1,7 +1,7 @@
 // Run: npm test   (node's built-in test runner; same scenario was verified in the Excel workbook)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carPurchaseGst, daysOwned, estimateTax, marginalRate, setAside, incomeTax, lowIncomeOffset, medicareLevy, overlappingIds, round2, fyOf, logbook, mondayOf, monthsOf, quarterOf, summarise, type YearSettings } from "./tax.ts";
+import { carPurchaseGst, daysOwned, estimateTax, marginalRate, setAside, incomeTax, lowIncomeOffset, medicareLevy, overlappingIds, countable, coveredBy, round2, fyOf, logbook, mondayOf, monthsOf, quarterOf, summarise, type YearSettings } from "./tax.ts";
 
 const year: YearSettings = {
   fy: "2026-27", gst_registered: true, car_method: "logbook",
@@ -195,4 +195,17 @@ test("second car: own logbook %, own depreciation, expenses use its %", () => {
   // opening 1 Jul 2026 = 30000 × (1 − 25%) = 22500; full year DV 25% = 5625; × 50%
   assert.equal(s.cars[0].depreciation, 2812.5);
   assert.equal(s.tax.carLines.find((l) => l.label === "Fuel & charging")!.q[1], 55);
+});
+
+test("an uploaded monthly summary is the record: typed-in weeks inside it aren't counted twice", () => {
+  const doc = { id: "d", platform: "Uber", start_date: "2026-11-01", end_date: "2026-11-30", source_document_id: "doc1" };
+  const week = { id: "w", platform: "Uber", start_date: "2026-11-16", end_date: "2026-11-22", source_document_id: null };
+  const day = { id: "x", platform: "Uber", start_date: "2026-11-23", end_date: "2026-11-23", source_document_id: null };
+  const didi = { id: "y", platform: "DiDi", start_date: "2026-11-08", end_date: "2026-11-08", source_document_id: null };
+  const straddle = { id: "z", platform: "Uber", start_date: "2026-10-26", end_date: "2026-11-01", source_document_id: null };
+  const all = [doc, week, day, didi, straddle];
+  assert.deepEqual(countable(all).map((e) => e.id), ["d", "y", "z"]);
+  assert.equal(coveredBy(all).get(week), doc);
+  // covered weeks no longer flag as overlaps; a week that only partly overlaps the month still does
+  assert.deepEqual([...overlappingIds(all)].sort(), ["d", "z"]);
 });

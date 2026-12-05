@@ -48,10 +48,32 @@ export function mondayOf(iso: string): string {
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 }
+type Dated = { platform: string; start_date: string; end_date?: string | null; source_document_id?: string | null };
+/**
+ * Entries imported from an uploaded tax summary are the official record. A typed-in entry for the same platform
+ * whose dates fall inside a summary's period is already included in that summary, so it's "covered": shown, not counted.
+ */
+export function coveredBy<T extends Dated>(entries: T[]): Map<T, T> {
+  const docs = entries.filter((e) => e.source_document_id);
+  const out = new Map<T, T>();
+  for (const e of entries) {
+    if (e.source_document_id) continue;
+    const end = e.end_date ?? e.start_date;
+    const d = docs.find((x) => x.platform === e.platform && e.start_date >= x.start_date && end <= (x.end_date ?? x.start_date));
+    if (d) out.set(e, d);
+  }
+  return out;
+}
+/** The entries that count towards earnings, BAS and tax: everything except typed-in entries a summary covers. */
+export function countable<T extends Dated>(entries: T[]): T[] {
+  const c = coveredBy(entries);
+  return entries.filter((e) => !c.has(e));
+}
+
 /** Ids of entries whose date range overlaps another entry for the same platform (would double count). */
-export function overlappingIds(entries: { id: string; platform: string; start_date: string; end_date: string }[]): Set<string> {
+export function overlappingIds(entries: { id: string; platform: string; start_date: string; end_date: string; source_document_id?: string | null }[]): Set<string> {
   const out = new Set<string>();
-  const sorted = [...entries].sort((a, b) => a.platform.localeCompare(b.platform) || a.start_date.localeCompare(b.start_date));
+  const sorted = countable(entries).sort((a, b) => a.platform.localeCompare(b.platform) || a.start_date.localeCompare(b.start_date));
   for (let i = 1; i < sorted.length; i++) {
     const prev = sorted[i - 1], cur = sorted[i];
     if (prev.platform === cur.platform && cur.start_date <= prev.end_date) out.add(prev.id).add(cur.id);

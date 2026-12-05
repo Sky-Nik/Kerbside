@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bucketOf, defaultWeekAt, series, shift } from "./periods.ts";
+import { bucketOf, defaultWeekAt, series, shift, weekShares } from "./periods.ts";
 
 test("week, month and financial-year buckets", () => {
   const w = bucketOf("week", "2026-11-15"); // a Sunday
@@ -18,4 +18,12 @@ test("week, month and financial-year buckets", () => {
 test("dashboard opens on last week until this week has entries", () => {
   assert.equal(defaultWeekAt("2026-11-16", ["2026-11-09"]), "2026-11-09");
   assert.equal(defaultWeekAt("2026-11-18", ["2026-11-09", "2026-11-16"]), "2026-11-18");
+});
+
+test("a monthly summary spreads across its weeks by days; a weekly entry stays in its week", () => {
+  const nov = weekShares("2026-11-01", "2026-11-30");
+  assert.equal(nov[0][0], "2026-10-26"); assert.ok(Math.abs(nov[0][1] - 1 / 30) < 1e-9);  // Sun 1 Nov is the last day of that week
+  assert.ok(Math.abs(nov.reduce((t, [, k]) => t + k, 0) - 1) < 1e-9);
+  assert.deepEqual(weekShares("2026-11-16", "2026-11-22"), [["2026-11-16", 1]]);
+  assert.deepEqual(weekShares("2026-11-23", null), [["2026-11-23", 1]]);
 });

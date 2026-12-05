@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/supabase/server";
 import { getFy, loadYear, pickQuarter, requirePlatforms } from "@/lib/data";
-import { INCOME_LINES, mondayOf, monthsOf, overlappingIds, platformMonth, todayAu } from "@/lib/tax";
+import { INCOME_LINES, coveredBy, mondayOf, monthsOf, overlappingIds, platformMonth, todayAu } from "@/lib/tax";
 import { aud, auDate } from "@/lib/fmt";
 import { deleteRow } from "@/app/actions";
 import { PageHead, QuarterTabs } from "@/components/QuarterTabs";
@@ -10,7 +10,7 @@ import { Icon } from "@/components/Icon";
 import { PlatformTile } from "@/components/PlatformTile";
 import { Tip } from "@/components/Tip";
 
-type Entry = { id: string; start_date: string; end_date: string; platform: string; lines: Record<string, number>; fees: Record<string, number>; hours: number | null };
+type Entry = { id: string; start_date: string; end_date: string; platform: string; lines: Record<string, number>; fees: Record<string, number>; hours: number | null; source_document_id: string | null };
 
 export default async function Income({ searchParams }: PageProps<"/income">) {
   const { supabase } = await requireUser();
@@ -22,20 +22,23 @@ export default async function Income({ searchParams }: PageProps<"/income">) {
   const qEnd = new Date(Date.UTC(Number(months[2].slice(0, 4)), Number(months[2].slice(5, 7)), 0)).toISOString().slice(0, 10);
   const [year, { data, error }] = await Promise.all([
     loadYear(supabase, fy),
-    supabase.from("income_entries").select("id,start_date,end_date,platform,lines,fees,hours")
+    supabase.from("income_entries").select("id,start_date,end_date,platform,lines,fees,hours,source_document_id")
       .gte("start_date", qStart).lte("start_date", qEnd).order("start_date", { ascending: false }).order("platform"),
   ]);
   if (error) throw new Error(error.message);
   const entries = (data ?? []) as Entry[];
-  const rows = entries.map((e) => ({ ...e, ...platformMonth(e.platform, e.lines, e.fees ?? {}, year.gst_registered) }));
-  const total = (k: string) => entries.reduce((s, e) => s + (Number(e.lines[k]) || 0), 0);
-  const sales = rows.reduce((s, r) => s + r.sales, 0);
+  // Typed-in entries inside an uploaded monthly summary's period are already in that summary: shown, not counted.
+  const covered = coveredBy(entries);
+  const rows = entries.map((e) => ({ ...e, ...platformMonth(e.platform, e.lines, e.fees ?? {}, year.gst_registered), covered: covered.has(e) }));
+  const counted = rows.filter((r) => !r.covered);
+  const total = (k: string) => counted.reduce((s, e) => s + (Number(e.lines[k]) || 0), 0);
+  const sales = counted.reduce((s, r) => s + r.sales, 0);
   const groups = [...Map.groupBy(rows, (r) => `${r.start_date}|${r.end_date}`)];
-  const gst = rows.reduce((s, r) => s + r.gst, 0);
+  const gst = counted.reduce((s, r) => s + r.gst, 0);
 
   // Same platform with overlapping dates would double count.
   // Compare against every entry whose dates touch this quarter, including ones that start in an earlier quarter.
-  const { data: touching } = await supabase.from("income_entries").select("id,start_date,end_date,platform")
+  const { data: touching } = await supabase.from("income_entries").select("id,start_date,end_date,platform,source_document_id")
     .lte("start_date", qEnd).gte("end_date", qStart);
   const overlaps = overlappingIds(touching ?? []);
 
@@ -76,7 +79,7 @@ export default async function Income({ searchParams }: PageProps<"/income">) {
       {overlaps.size > 0 && (
         <div className="mb-6 flex items-start gap-3 rounded-2xl bg-[#fff8e6] p-4 text-sm ring-1 ring-warn">
           <Icon name="alert" size={18} className="mt-0.5 shrink-0" />
-          <p><Tip k="overlap" align="left" className="mr-1" /> Some entries for the same platform have overlapping dates (marked below), so that income may be counted twice. If they’re duplicates, delete one.</p>
+          <p><Tip k="overlap" align="left" className="mr-1" /> Some entries for the same platform have overlapping dates (marked below), so that income may be counted twice. If they’re duplicates, delete one. (Weeks inside an uploaded monthly summary don’t count here: the summary already includes them.)</p>
         </div>
       )}
 
@@ -98,7 +101,7 @@ export default async function Income({ searchParams }: PageProps<"/income">) {
                     <h3 className="font-bold">
                       {g.start_date === g.end_date ? auDate(g.start_date) : `${auDate(g.start_date)} – ${auDate(g.end_date)}`}
                     </h3>
-                    <span className="text-lg font-bold tabular-nums">{aud(items.reduce((s, r) => s + r.sales, 0))}</span>
+                    <span className="text-lg font-bold tabular-nums">{aud(items.filter((r) => !r.covered).reduce((s, r) => s + r.sales, 0))}</span>
                   </div>
                   <ul className="divide-y divide-wash-2 px-5">
                     {items.map((r) => (
@@ -108,13 +111,15 @@ export default async function Income({ searchParams }: PageProps<"/income">) {
                           <span className="block text-sm font-medium">
                             {r.platform}
                             {overlaps.has(r.id) && <span className="pill ml-2 bg-[#fff8e6] text-ink ring-1 ring-warn">Overlaps</span>}
+                            {r.source_document_id && <span className="pill ml-2 bg-wash-2 text-ink">From your monthly summary</span>}
+                            {r.covered && <span className="pill ml-2 bg-wash-2 text-mute">In your monthly summary · not counted again</span>}
                           </span>
                           <span className="block truncate text-[13px] text-mute">
                             {INCOME_LINES.filter((l) => Number(r.lines[l])).map((l) => `${l} ${aud(Number(r.lines[l]))}`).concat(Number(r.fees?.["Service fees"]) ? [`Service fee ${aud(Number(r.fees["Service fees"]))}`] : [])
                               .concat(Number(r.hours) ? [`${r.hours} h · ${aud(r.sales / Number(r.hours))}/h`] : []).join(" · ") || "No amounts"}
                           </span>
                         </span>
-                        <span className="font-bold tabular-nums">{aud(r.sales)}</span>
+                        <span className={`font-bold tabular-nums ${r.covered ? "text-mute line-through" : ""}`}>{aud(r.sales)}</span>
                         <form action={deleteRow}><input type="hidden" name="table" value="income_entries" /><input type="hidden" name="id" value={r.id} /><button className="btn-danger">Delete</button></form>
                       </li>
                     ))}

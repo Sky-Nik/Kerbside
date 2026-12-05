@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ATO_RATES, currentFy, fyRange, quarterOf, type YearData, type YearSettings, todayAu } from "./tax";
+import { ATO_RATES, countable, currentFy, fyRange, quarterOf, type YearData, type YearSettings, todayAu } from "./tax";
 
 export async function getFy() {
   const v = (await cookies()).get("fy")?.value;
@@ -36,7 +36,7 @@ export async function loadYear(sb: SupabaseClient, fy: string): Promise<YearSett
 export async function loadYearData(sb: SupabaseClient, fy: string): Promise<YearData> {
   const { start, end } = fyRange(fy);
   const [pm, oi, ex, tr, ct, vh] = await Promise.all([
-    sb.from("income_entries").select("start_date,platform,lines,fees").gte("start_date", start).lte("start_date", end),
+    sb.from("income_entries").select("start_date,end_date,platform,lines,fees,source_document_id").gte("start_date", start).lte("start_date", end),
     sb.from("other_income").select("date,amount,gst_free").gte("date", start).lte("date", end),
     sb.from("expenses").select("date,amount,category,vehicle_id").gte("date", start).lte("date", end),
     sb.from("trips").select("odo_start,odo_end,purpose,vehicle_id").gte("date", start).lte("date", end),
@@ -47,7 +47,7 @@ export async function loadYearData(sb: SupabaseClient, fy: string): Promise<Year
   const err = [pm, oi, ex, tr, ct, vh].find((r) => r.error)?.error;
   if (err) throw new Error(err.message);
   return {
-    incomeEntries: pm.data ?? [], otherIncome: oi.data ?? [], expenses: ex.data ?? [],
+    incomeEntries: countable(pm.data ?? []), otherIncome: oi.data ?? [], expenses: ex.data ?? [],
     trips: tr.data ?? [], carTx: (ct.data ?? []) as YearData["carTx"],
     vehicles: (vh.data ?? []).map((v) => ({ ...v, cost: Number(v.cost), effective_life: Number(v.effective_life) })),
   };
@@ -58,4 +58,16 @@ export async function requirePlatforms(sb: SupabaseClient): Promise<string[]> {
   const { data } = await sb.from("profiles").select("platforms").maybeSingle();
   if (!data?.platforms?.length) redirect("/welcome");
   return data.platforms as string[];
+}
+
+/** Cars for the Start/End shift control, each with the last odometer reading to start from. */
+export async function shiftCars(sb: SupabaseClient, fy: string, year: YearSettings & { vehicle?: string | null }) {
+  const { start, end } = fyRange(fy), today = todayAu();
+  const [{ data: trips }, { data: vehicles }] = await Promise.all([
+    sb.from("trips").select("vehicle_id,odo_end,date").order("date", { ascending: false }).order("odo_start", { ascending: false }).limit(200),
+    sb.from("vehicles").select("id,name,end_date").lte("start_date", end).or(`end_date.is.null,end_date.gte.${start}`).order("start_date"),
+  ]);
+  const last = (id: string | null) => (trips ?? []).find((t) => (t.vehicle_id ?? null) === id)?.odo_end ?? null;
+  return [{ id: "", name: year.vehicle || "Main car", lastOdo: last(null) ?? year.odo_year_start ?? null },
+    ...(vehicles ?? []).filter((v) => !v.end_date || v.end_date >= today).map((v) => ({ id: v.id, name: v.name, lastOdo: last(v.id) }))];
 }

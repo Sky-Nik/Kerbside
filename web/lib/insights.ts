@@ -1,8 +1,8 @@
 // Insights from weekly income entries: what each platform really pays, best weeks and months, and pay after costs.
 // ponytail: entries are weekly totals, so "best day / hour of day" isn't knowable here; that needs per-trip data.
-import { mondayOf } from "./tax.ts";
+import { weekShares } from "./periods.ts";
 
-export type Entry = { start_date: string; platform: string; lines: Record<string, unknown>; fees: Record<string, unknown>; hours: number | null; km: number | null };
+export type Entry = { start_date: string; end_date?: string | null; platform: string; lines: Record<string, unknown>; fees: Record<string, unknown>; hours: number | null; km: number | null };
 const n = (v: unknown) => Number(v) || 0;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const sum = (o: Record<string, unknown>) => Object.values(o ?? {}).reduce<number>((t, v) => t + n(v), 0);
@@ -18,7 +18,7 @@ export function insights(entries: Entry[], costs: { deductible: number }) {
     if (n(e.hours) > 0) { p.hours += n(e.hours); p.earnedWithHours += earned; hoursAll += n(e.hours); }
     if (n(e.km) > 0) { p.km += n(e.km); p.earnedWithKm += earned; }
     byPlatform.set(e.platform, p);
-    const wk = mondayOf(e.start_date); weeks.set(wk, (weeks.get(wk) ?? 0) + earned);
+    for (const [wk, k] of weekShares(e.start_date, e.end_date)) weeks.set(wk, (weeks.get(wk) ?? 0) + earned * k);
     const mo = e.start_date.slice(0, 7); months.set(mo, (months.get(mo) ?? 0) + earned);
   }
   const costPerHour = hoursAll > 0 ? costs.deductible / hoursAll : null;

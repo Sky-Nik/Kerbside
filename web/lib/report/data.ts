@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadYear } from "@/lib/data";
-import { expenseCalc, fyRange, platformMonth, quarterOf, summarise, type YearData, todayAu } from "@/lib/tax";
+import { countable, expenseCalc, fyRange, platformMonth, quarterOf, summarise, type YearData, todayAu } from "@/lib/tax";
 
 export type ReportData = Awaited<ReturnType<typeof loadReport>>;
 
@@ -10,7 +10,7 @@ export async function loadReport(sb: SupabaseClient, fy: string, email: string |
   const [profile, year, inc, exp, trips, carTx] = await Promise.all([
     sb.from("profiles").select("name,abn").maybeSingle(),
     loadYear(sb, fy),
-    sb.from("income_entries").select("id,start_date,end_date,platform,lines,fees").gte("start_date", start).lte("start_date", end).order("start_date"),
+    sb.from("income_entries").select("id,start_date,end_date,platform,lines,fees,source_document_id").gte("start_date", start).lte("start_date", end).order("start_date"),
     sb.from("expenses").select("id,date,description,amount,category,receipt_path,receipt_name").gte("date", start).lte("date", end).order("date"),
     sb.from("trips").select("date,end_date,odo_start,odo_end,purpose,description").gte("date", start).lte("date", end).order("date").order("odo_start"),
     sb.from("car_transactions").select("date,kind,seller,amount,gst,business_pct").gte("date", start).lte("date", end).order("date"),
@@ -19,7 +19,7 @@ export async function loadReport(sb: SupabaseClient, fy: string, email: string |
   if (err) throw new Error(err.message);
 
   const reg = year.gst_registered;
-  const income = (inc.data ?? []).map((e) => ({
+  const income = countable(inc.data ?? []).map((e) => ({
     ...e, q: quarterOf(e.start_date), calc: platformMonth(e.platform, e.lines, e.fees ?? {}, reg),
   }));
   const expenses = (exp.data ?? []).map((e) => {
@@ -27,7 +27,7 @@ export async function loadReport(sb: SupabaseClient, fy: string, email: string |
     return { ...e, q, calc: expenseCalc(Number(e.amount), e.category, year.pct, q, reg) };
   });
   const data: YearData = {
-    incomeEntries: inc.data ?? [], otherIncome: [], trips: trips.data ?? [],
+    incomeEntries: countable(inc.data ?? []), otherIncome: [], trips: trips.data ?? [],
     expenses: (exp.data ?? []).map((e) => ({ date: e.date, amount: Number(e.amount), category: e.category })),
     carTx: (carTx.data ?? []) as YearData["carTx"],
   };

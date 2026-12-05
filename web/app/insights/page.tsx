@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/supabase/server";
 import { getFy, loadYear, loadYearData } from "@/lib/data";
-import { fyRange, summarise } from "@/lib/tax";
+import { countable, fyRange, summarise } from "@/lib/tax";
 import { insights } from "@/lib/insights";
 import { aud, auDate, pct } from "@/lib/fmt";
 import { PageHead } from "@/components/QuarterTabs";
@@ -16,10 +16,10 @@ export default async function Insights() {
   const { start, end } = fyRange(fy);
   const [year, data, { data: rows }] = await Promise.all([
     loadYear(supabase, fy), loadYearData(supabase, fy),
-    supabase.from("income_entries").select("start_date,platform,lines,fees,hours,km").gte("start_date", start).lte("start_date", end),
+    supabase.from("income_entries").select("start_date,end_date,platform,lines,fees,hours,km,source_document_id").gte("start_date", start).lte("start_date", end),
   ]);
   const t = summarise(year, data).tax;
-  const r = insights(rows ?? [], { deductible: t.carClaim + t.otherTotal });
+  const r = insights(countable(rows ?? []), { deductible: t.carClaim + t.otherTotal });
   const maxWeek = Math.max(1, ...r.weeks.map((w) => w.total));
   const maxMonth = Math.max(1, ...r.months.map((m) => m.total));
   const top = r.platforms[0];

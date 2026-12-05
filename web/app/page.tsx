@@ -2,8 +2,9 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { supabaseServer } from "@/lib/supabase/server";
 import { Landing } from "@/components/landing/Landing";
-import { getFy, loadYear, loadYearData, pickQuarter, requirePlatforms } from "@/lib/data";
-import { BAS_DUE, addDays, expenseCalc, fyRange, quarterOf, summarise, todayAu } from "@/lib/tax";
+import { getFy, loadYear, loadYearData, pickQuarter, requirePlatforms, shiftCars } from "@/lib/data";
+import { ShiftTracker } from "@/components/ShiftTracker";
+import { BAS_DUE, addDays, countable, expenseCalc, fyRange, quarterOf, summarise, todayAu } from "@/lib/tax";
 import { generateRecurring } from "@/lib/recurring";
 import { buildReminders } from "@/lib/reminders";
 import { aud } from "@/lib/fmt";
@@ -32,6 +33,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   await generateRecurring(supabase, todayAu()); // add recurring expenses that have come due
   const fy = await getFy();
   const [year, data] = await Promise.all([loadYear(supabase, fy), loadYearData(supabase, fy)]);
+  const cars = await shiftCars(supabase, fy, year);
   const s = summarise(year, data);
   const { start, end } = fyRange(fy);
   const { count: missing } = await supabase.from("expenses").select("id", { count: "exact", head: true })
@@ -63,7 +65,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const view = sp.view === "month" || sp.view === "year" ? sp.view : "week";
   const today = todayAu();
   const [{ data: allEntries }, { data: allExpenses }] = await Promise.all([
-    supabase.from("income_entries").select("start_date,platform,lines,fees,hours,km"),
+    supabase.from("income_entries").select("start_date,end_date,platform,lines,fees,hours,km,source_document_id"),
     supabase.from("expenses").select("date,amount,category"),
   ]);
   const at = typeof sp.at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.at) ? sp.at
@@ -109,11 +111,17 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         </div>
       </div>
 
+      {/* The main thing a driver does: start and end the shift, right at the top of the home screen */}
+      <section id="shift" className="card rise rise-1 ring-2 ring-black">
+        <h2 className="h2 mb-3 flex items-center gap-2"><Icon name="car" size={20} />Your shift</h2>
+        <ShiftTracker cars={cars} />
+      </section>
+
       <FirstRun s={{ car: !!(year.vehicle || year.odo_year_start != null || year.car_start_date), earnings: (allEntries ?? []).length > 0,
         receipt: (allExpenses ?? []).length > 0, trip: (tripCount ?? 0) > 0 }} />
 
       <div className="grid gap-4 lg:grid-cols-5">
-        <EarningsPanel view={view} at={at} today={today} entries={allEntries ?? []}
+        <EarningsPanel view={view} at={at} today={today} entries={countable(allEntries ?? [])}
           expenses={spendItems} pastYears={pastYears} fyProfit={{ fy, profit: t.profit }}
           registered={year.gst_registered} projectedTaxable={projectedTaxable}
           goals={{ week: profile?.weekly_goal ?? null, month: profile?.monthly_goal ?? null }} />

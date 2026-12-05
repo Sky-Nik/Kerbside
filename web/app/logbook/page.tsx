@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/supabase/server";
-import { getFy, loadYear } from "@/lib/data";
+import { getFy, loadYear, shiftCars } from "@/lib/data";
 import { addDays, fyRange, logbook, todayAu } from "@/lib/tax";
 import { aud, auDate, kmFmt, pct } from "@/lib/fmt";
 import { addFuel, addTrip, fillGap, addVehicle, deleteRow, endVehicle, saveVehicle } from "@/app/actions";
@@ -32,7 +32,6 @@ export default async function Logbook() {
   const vehicles = vehicleRows ?? [];
   const carName = (id: string | null) => (id ? vehicles.find((v) => v.id === id)?.name ?? "Other car" : year.vehicle || "Main car");
   const mainTrips = trips.filter((t) => !t.vehicle_id);
-  const lastOdoOf = (id: string | null) => trips.find((t) => (t.vehicle_id ?? null) === id)?.odo_end ?? null;
   const { data: fillRows } = await supabase.from("fuel_fills").select("id,date,odometer,litres,cost").gte("date", start).lte("date", end);
   const fuel = fuelStats((fillRows ?? []).map((r) => ({ ...r, litres: Number(r.litres), cost: Number(r.cost) })));
   // On-trip km reported by platforms (from imported tax summaries) – supporting evidence, not odometer readings
@@ -180,8 +179,7 @@ export default async function Logbook() {
         <div className="mt-3 flex h-2.5 gap-0.5" aria-label={`${weeksDone} of 12 weeks`}>
           {Array.from({ length: 12 }, (_, i) => <div key={i} className={`flex-1 rounded-full ${i < weeksDone ? "bg-black" : "bg-wash-2"}`} />)}
         </div>
-        <div className="mt-5 border-t border-wash-2 pt-5"><ShiftTracker cars={[{ id: "", name: carName(null), lastOdo: lastOdo === "" ? null : Number(lastOdo) },
-          ...vehicles.filter((v) => !v.end_date || v.end_date >= todayAu()).map((v) => ({ id: v.id, name: v.name, lastOdo: lastOdoOf(v.id) }))]} /></div>
+        <div className="mt-5 border-t border-wash-2 pt-5"><ShiftTracker cars={await shiftCars(supabase, fy, year)} /></div>
       </section>
 
       {gaps.length > 0 && (
