@@ -123,7 +123,7 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
       </p>
 
       {!cur.from && byPlatform.length > 0 && (
-        <div className="relative mt-4 flex flex-wrap gap-2">
+        <div className="relative mt-4 hidden flex-wrap gap-2 lg:flex">
           {byPlatform.map(({ p, v }) => (
             <span key={p} className="flex items-center gap-2 rounded-full bg-white/10 py-1 pr-3 pl-1 text-sm">
               <PlatformTile name={p} size={24} /><b className="tabular-nums">{aud(v)}</b>
@@ -157,7 +157,7 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
         </div>
       )}
 
-      <svg viewBox="0 0 520 120" className="relative mt-5 h-auto w-full" role="img"
+      <svg viewBox="0 0 520 120" className="relative mt-5 hidden h-auto w-full lg:block" role="img"
         aria-label={bars.map((b, i) => `${b.label}: ${aud(values[i])}`).join("; ")}>
         {bars.map((b, i) => {
           const slot = 520 / bars.length, w = Math.min(44, slot * 0.6), x = slot * i + (slot - w) / 2;
@@ -175,13 +175,13 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
       </svg>
 
       {cur.from ? (
-        <div className="relative mt-4 grid grid-cols-3 gap-4 border-t border-white/15 pt-4">
+        <div className="relative mt-4 hidden grid-cols-3 gap-4 border-t border-white/15 pt-4 lg:grid">
           <div><p className="text-xs text-white/50">Business income</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.gross)}</p></div>
           <div><p className="text-xs text-white/50">Business expenses</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.expenses)}</p></div>
           <div><p className="text-xs text-white/50">Wages</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.wages)}</p></div>
         </div>
       ) : (
-        <div className="relative mt-4 grid grid-cols-3 gap-4 border-t border-white/15 pt-4">
+        <div className="relative mt-4 hidden grid-cols-3 gap-4 border-t border-white/15 pt-4 lg:grid">
           <div><p className="text-xs text-white/50">Spent (receipts)</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(spent)}</p></div>
           <div><p className="text-xs text-white/50">Earned − spent</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.amount - spent)}</p></div>
           {view === "year" && sel.key === fyProfit.fy
@@ -189,8 +189,9 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
             : <div><p className="text-xs text-white/50">Entries</p><p className="mt-1 text-lg font-bold tabular-nums">{rows.length}</p></div>}
         </div>
       )}
+      <Link href="/insights" className="relative mt-3 flex items-center gap-1 text-sm text-white/70 lg:hidden">Chart and breakdown<Icon name="chevron" size={14} /></Link>
       {view === "year" && (
-        <p className="relative mt-3 text-xs text-white/50">
+        <p className="relative mt-3 hidden text-xs text-white/50 lg:block">
           Earlier years come from tax returns you upload. <Link href="/documents" className="underline">Upload a past return</Link>
         </p>
       )}

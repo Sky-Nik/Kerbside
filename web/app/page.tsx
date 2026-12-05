@@ -16,6 +16,7 @@ import { FirstRun } from "@/components/FirstRun";
 import { KmDriven } from "@/components/KmDriven";
 import { loadHistory } from "@/lib/history";
 import { Tip } from "@/components/Tip";
+import { MobileFold } from "@/components/MobileFold";
 
 export const metadata: Metadata = {
   title: "Kerbside · Tax, sorted for rideshare & delivery drivers",
@@ -94,6 +95,20 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
     supabase.from("recurring_expenses").select("description,category,frequency,start_date,end_date"),
   ]);
   const reminders = buildReminders({ today, platforms, entries: remEntries ?? [], trips: remTrips ?? [], recurring: remRecurring ?? [] });
+  const setup = { car: !!(year.vehicle || year.odo_year_start != null || year.car_start_date), earnings: (allEntries ?? []).length > 0,
+    receipt: (allExpenses ?? []).length > 0, trip: (tripCount ?? 0) > 0 };
+  type Todo = { key: string; href: string; icon: string; title: string; detail?: string; warn?: boolean };
+  const nextStep: Todo | null = !setup.car ? { key: "s-car", href: "/logbook", icon: "car", title: "Add your car", detail: "Make, model and starting odometer" }
+    : !setup.earnings ? { key: "s-earn", href: "/income", icon: "income", title: "Add your first week of earnings" }
+    : !setup.receipt ? { key: "s-rec", href: "/expenses", icon: "receipt", title: "Snap your first receipt" } : null;
+  const remIcon = (k: string) => (k === "bas" ? "bas" : k === "logbook" ? "car" : k === "earnings" ? "income" : "receipt");
+  const todos: Todo[] = [
+    ...(nextStep ? [nextStep] : []),
+    ...reminders.filter((r) => r.tone === "warn").map((r) => ({ key: r.key, href: r.href, icon: remIcon(r.key), title: r.title, detail: r.detail, warn: true })),
+    ...(noPct ? [{ key: "pct", href: "/settings", icon: "alert", title: "Set your car business-use %", detail: "Car costs aren’t being claimed yet", warn: true }] : []),
+    ...(missing ? [{ key: "rcpt", href: "/expenses", icon: "receipt", title: `${missing} expense${missing === 1 ? "" : "s"} missing a receipt` }] : []),
+    ...reminders.filter((r) => r.tone !== "warn").map((r) => ({ key: r.key, href: r.href, icon: remIcon(r.key), title: r.title, detail: r.detail })),
+  ].slice(0, 3);
   const pastYears = history.filter((h) => h.source !== "Kerbside (this year)")
     .map((h) => ({ fy: h.fy, net: h.net, gross: h.business, expenses: h.expenses, wages: h.wages, source: h.source }));
 
@@ -104,7 +119,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
           <p className="eyebrow mb-1">Financial year {fy}</p>
           <h1 className="h1">Dashboard</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="hidden gap-2 lg:flex">
           <Link href="/insights" className="btn-secondary btn-sm">Insights</Link>
           <Link href="/income" className="btn-secondary btn-sm"><Icon name="income" size={16} />Enter income</Link>
           <Link href="/expenses" className="btn btn-sm"><Icon name="plus" size={16} />Add expense</Link>
@@ -117,8 +132,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         <ShiftTracker cars={cars} />
       </section>
 
-      <FirstRun s={{ car: !!(year.vehicle || year.odo_year_start != null || year.car_start_date), earnings: (allEntries ?? []).length > 0,
-        receipt: (allExpenses ?? []).length > 0, trip: (tripCount ?? 0) > 0 }} />
+      <div className="hidden lg:block"><FirstRun s={setup} /></div>
 
       <div className="grid gap-4 lg:grid-cols-5">
         <EarningsPanel view={view} at={at} today={today} entries={countable(allEntries ?? [])}
@@ -127,7 +141,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
           goals={{ week: profile?.weekly_goal ?? null, month: profile?.monthly_goal ?? null }} />
 
         {/* Current BAS */}
-        <Link href="/bas" className="card-wash rise rise-2 group flex flex-col justify-between lg:col-span-2">
+        <Link href="/bas" className="card-wash rise rise-2 group hidden flex-col justify-between lg:col-span-2 lg:flex">
           <div className="flex items-start justify-between">
             <div>
               <p className="eyebrow flex items-center gap-2">This quarter · Q{cq + 1}<Tip k="basCard" align="left" /></p>
@@ -147,6 +161,36 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         </Link>
       </div>
 
+      {/* Phones: what needs doing, two quick actions and this quarter's GST, nothing more */}
+      <div className="space-y-3 lg:hidden">
+        {todos.length > 0 && (
+          <section className="card !py-3">
+            <h2 className="mb-1 text-sm font-medium text-mute">Needs attention</h2>
+            <ul className="divide-y divide-wash-2">
+              {todos.map((r) => (
+                <li key={r.key}>
+                  <Link href={r.href} className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-2.5">
+                    <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${r.warn ? "bg-warn text-black" : "bg-wash-2"}`}><Icon name={r.icon} size={17} /></span>
+                    <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{r.title}</span>{r.detail && <span className="block truncate text-[13px] text-mute">{r.detail}</span>}</span>
+                    <Icon name="chevron" size={16} className="text-mute-2" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Link href="/income" className="card flex flex-col items-center gap-1 !py-4 text-sm font-medium"><Icon name="income" size={22} />Add earnings</Link>
+          <Link href="/expenses" className="card flex flex-col items-center gap-1 !py-4 text-sm font-medium"><Icon name="plus" size={22} />Add expense</Link>
+        </div>
+        <Link href="/bas" className="card flex items-center justify-between !py-3">
+          <span><span className="block text-xs text-mute">Q{cq + 1} · {cur.net < 0 ? "GST refund" : "GST to pay"} · due {BAS_DUE[cq]}</span>
+            <span className={`block text-xl font-bold tabular-nums ${cur.net < 0 ? "text-pos" : ""}`}>{aud(Math.abs(cur.net))}</span></span>
+          <span className="flex items-center gap-1 text-sm font-medium">BAS<Icon name="chevron" size={16} /></span>
+        </Link>
+      </div>
+
+      <MobileFold label="More stats: charts, quarters, km and reports">
       <div className="grid gap-4 lg:grid-cols-5">
         <section className="card rise rise-2 lg:col-span-3">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -216,7 +260,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
       </section>
 
       {reminders.length > 0 && (
-        <section className="card rise rise-2">
+        <section className="card rise rise-2 hidden lg:block">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="h2 flex items-center gap-2">Reminders<Tip k="reminders" align="left" /></h2>
             <a href="/api/calendar" className="btn-secondary btn-sm"><Icon name="plus" size={14} />Add to my calendar</a>
@@ -238,7 +282,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
       )}
 
       {(noPct || !!missing) && (
-        <div className="rise rise-3 grid gap-3 sm:grid-cols-2">
+        <div className="rise rise-3 hidden gap-3 sm:grid-cols-2 lg:grid">
           {noPct && (
             <Link href="/settings" className="flex items-center gap-3 rounded-2xl bg-[#fff8e6] p-4 ring-1 ring-warn/50 hover:ring-warn">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-warn text-black"><Icon name="alert" size={18} /></span>
@@ -281,6 +325,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
 
         <KmDriven fy={fy} km={kmDriven} kmSource={kmSource} businessPct={s.logbook.total ? s.logbook.businessPct : null} platformKm={platformKm} />
       </div>
+      </MobileFold>
     </main>
   );
 }
