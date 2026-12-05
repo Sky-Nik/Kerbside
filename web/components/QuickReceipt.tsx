@@ -14,7 +14,7 @@ export function QuickReceipt() {
   const today = todayAu();
   return (
     <>
-      <label className="fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 flex h-14 cursor-pointer items-center gap-2 rounded-full bg-ink pr-5 pl-4 text-[15px] font-bold text-white shadow-lg shadow-black/30 active:scale-95 lg:hidden">
+      <label className="fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 flex h-14 cursor-pointer items-center gap-2 rounded-full bg-ink pr-5 pl-4 text-[15px] font-bold text-white shadow-lg shadow-black/30 active:scale-95 lg:hidden">
         <Icon name="receipt" size={20} />Snap receipt
         <input type="file" accept="image/*" capture="environment" className="sr-only"
           onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) { setSaved(null); setFile(f); } }} />

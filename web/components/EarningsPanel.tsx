@@ -48,6 +48,8 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
   const bars = series(view, view === "year" ? now : last, view === "year" ? Math.max(yearCount, 3) : COUNT[view]);
   const values = bars.map((b) => total(b).amount);
   const max = Math.max(1, ...values);
+  const withData = values.filter((v) => v > 0);
+  const avg = withData.length > 1 ? withData.reduce((t, v) => t + v, 0) / withData.length : 0;
 
   const cur = total(sel);
   // This period's entries, scaled to the share that falls in it
@@ -141,7 +143,7 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
       ) : null}
 
       {(perHour != null || perKm != null) && (
-        <div className="relative mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        <div className="relative mt-3 hidden flex-wrap gap-x-5 gap-y-1 text-sm lg:flex">
           {perHour != null && <span><b className="tabular-nums">{aud(perHour)}</b><span className="text-white/60"> /hour · {hours.toLocaleString("en-AU")} h online</span></span>}
           {perKm != null && <span><b className="tabular-nums">{aud(perKm)}</b><span className="text-white/60"> /km on trip</span></span>}
         </div>
@@ -157,7 +159,7 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
         </div>
       )}
 
-      <svg viewBox="0 0 520 120" className="relative mt-5 hidden h-auto w-full lg:block" role="img"
+      <svg viewBox="0 0 520 120" className="relative mt-5 h-auto w-full" role="img"
         aria-label={bars.map((b, i) => `${b.label}: ${aud(values[i])}`).join("; ")}>
         {bars.map((b, i) => {
           const slot = 520 / bars.length, w = Math.min(44, slot * 0.6), x = slot * i + (slot - w) / 2;
@@ -168,28 +170,35 @@ export function EarningsPanel({ view, at, today, entries, expenses, pastYears, f
               <title>{`${b.label}: ${aud(values[i])}`}</title>
               <rect x={slot * i} y="0" width={slot} height="120" fill="transparent" />
               <rect x={x} y={96 - h} width={w} height={h} rx="4" fill={on ? "#ffc043" : "rgba(255,255,255,0.28)"} />
-              <text x={x + w / 2} y="114" textAnchor="middle" fontSize="11" fill={on ? "#ffffff" : "rgba(255,255,255,0.55)"} fontWeight={on ? 700 : 500}>{b.short}</text>
+              <text x={x + w / 2} y="114" textAnchor="middle" fontSize="13" fill={on ? "#ffffff" : "rgba(255,255,255,0.55)"} fontWeight={on ? 700 : 500}>{b.short}</text>
             </a>
           );
         })}
+        {avg > 0 && (() => { const y = 96 - (88 * avg) / max; return (
+          <g pointerEvents="none">
+            <line x1="0" x2="520" y1={y} y2={y} stroke="rgba(255,255,255,0.45)" strokeDasharray="4 5" />
+            <rect x="0" y={y - 24} width="104" height="20" rx="10" fill="#ffffff" />
+            <text x="52" y={y - 9.5} textAnchor="middle" fontSize="13" fontWeight="700" fill="#000000">{`Avg ${aud(avg).replace(/\.\d\d$/, "")}`}</text>
+          </g>); })()}
       </svg>
 
       {cur.from ? (
-        <div className="relative mt-4 hidden grid-cols-3 gap-4 border-t border-white/15 pt-4 lg:grid">
-          <div><p className="text-xs text-white/50">Business income</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.gross)}</p></div>
-          <div><p className="text-xs text-white/50">Business expenses</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.expenses)}</p></div>
-          <div><p className="text-xs text-white/50">Wages</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.wages)}</p></div>
+        <div className="relative mt-4 grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4 lg:border-t lg:border-white/15 lg:pt-4">
+          <div className="rounded-xl bg-white/[0.07] p-3 lg:rounded-none lg:bg-transparent lg:p-0"><p className="text-xs text-white/50">Business income</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.gross)}</p></div>
+          <div className="rounded-xl bg-white/[0.07] p-3 lg:rounded-none lg:bg-transparent lg:p-0"><p className="text-xs text-white/50">Business expenses</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.expenses)}</p></div>
+          <div className="rounded-xl bg-white/[0.07] p-3 lg:rounded-none lg:bg-transparent lg:p-0"><p className="text-xs text-white/50">Wages</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.from.wages)}</p></div>
         </div>
       ) : (
-        <div className="relative mt-4 hidden grid-cols-3 gap-4 border-t border-white/15 pt-4 lg:grid">
-          <div><p className="text-xs text-white/50">Spent (receipts)</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(spent)}</p></div>
-          <div><p className="text-xs text-white/50">Earned − spent</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.amount - spent)}</p></div>
+        <div className="relative mt-4 grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-4 lg:border-t lg:border-white/15 lg:pt-4">
+          <div className="rounded-xl bg-white/[0.07] p-3 lg:rounded-none lg:bg-transparent lg:p-0"><p className="text-xs text-white/50">Spent (receipts)</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(spent)}</p></div>
+          <div className="rounded-xl bg-white/[0.07] p-3 lg:rounded-none lg:bg-transparent lg:p-0"><p className="text-xs text-white/50">Earned − spent</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(cur.amount - spent)}</p></div>
           {view === "year" && sel.key === fyProfit.fy
-            ? <div><p className="text-xs text-white/50">Business profit (ex GST)</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(fyProfit.profit)}</p></div>
-            : <div><p className="text-xs text-white/50">Entries</p><p className="mt-1 text-lg font-bold tabular-nums">{rows.length}</p></div>}
+            ? <div className="rounded-xl bg-white/[0.07] p-3 lg:rounded-none lg:bg-transparent lg:p-0"><p className="text-xs text-white/50">Business profit (ex GST)</p><p className="mt-1 text-lg font-bold tabular-nums">{aud(fyProfit.profit)}</p></div>
+            : <div className="rounded-xl bg-white/[0.07] p-3 lg:rounded-none lg:bg-transparent lg:p-0"><p className="text-xs text-white/50">Hours online</p><p className="mt-1 text-lg font-bold tabular-nums">{hours ? `${Math.round(hours * 10) / 10} h` : "–"}</p></div>}
+          <div className="rounded-xl bg-white/[0.07] p-3 lg:rounded-none lg:bg-transparent lg:p-0 lg:hidden"><p className="text-xs text-white/50">Per hour</p><p className="mt-1 text-lg font-bold tabular-nums">{perHour != null ? aud(perHour) : "–"}</p></div>
         </div>
       )}
-      <Link href="/insights" className="relative mt-3 flex items-center gap-1 text-sm text-white/70 lg:hidden">Chart and breakdown<Icon name="chevron" size={14} /></Link>
+      <Link href="/insights" className="relative mt-3 flex items-center gap-1 text-sm text-white/70 lg:hidden">Breakdown by platform<Icon name="chevron" size={14} /></Link>
       {view === "year" && (
         <p className="relative mt-3 hidden text-xs text-white/50 lg:block">
           Earlier years come from tax returns you upload. <Link href="/documents" className="underline">Upload a past return</Link>

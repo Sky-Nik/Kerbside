@@ -4,7 +4,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { Landing } from "@/components/landing/Landing";
 import { getFy, loadYear, loadYearData, pickQuarter, requirePlatforms, shiftCars } from "@/lib/data";
 import { ShiftTracker } from "@/components/ShiftTracker";
-import { BAS_DUE, addDays, countable, expenseCalc, fyRange, quarterOf, summarise, todayAu } from "@/lib/tax";
+import { BAS_DUE, addDays, countable, expenseCalc, mondayOf, fyRange, quarterOf, summarise, todayAu } from "@/lib/tax";
 import { generateRecurring } from "@/lib/recurring";
 import { buildReminders } from "@/lib/reminders";
 import { aud } from "@/lib/fmt";
@@ -17,6 +17,8 @@ import { KmDriven } from "@/components/KmDriven";
 import { loadHistory } from "@/lib/history";
 import { Tip } from "@/components/Tip";
 import { MobileFold } from "@/components/MobileFold";
+import { MobileHome, type Activity, type Day, type Todo, type Upcoming } from "@/components/MobileHome";
+import { nextDue, type Frequency } from "@/lib/recurring";
 
 export const metadata: Metadata = {
   title: "Kerbside · Tax, sorted for rideshare & delivery drivers",
@@ -92,12 +94,11 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const [{ data: remEntries }, { data: remTrips }, { data: remRecurring }] = await Promise.all([
     supabase.from("income_entries").select("platform,start_date,end_date").gte("end_date", addDays(today, -21)),
     supabase.from("trips").select("date,end_date").gte("date", start),
-    supabase.from("recurring_expenses").select("description,category,frequency,start_date,end_date"),
+    supabase.from("recurring_expenses").select("description,category,frequency,start_date,end_date,amount"),
   ]);
   const reminders = buildReminders({ today, platforms, entries: remEntries ?? [], trips: remTrips ?? [], recurring: remRecurring ?? [] });
   const setup = { car: !!(year.vehicle || year.odo_year_start != null || year.car_start_date), earnings: (allEntries ?? []).length > 0,
     receipt: (allExpenses ?? []).length > 0, trip: (tripCount ?? 0) > 0 };
-  type Todo = { key: string; href: string; icon: string; title: string; detail?: string; warn?: boolean };
   const nextStep: Todo | null = !setup.car ? { key: "s-car", href: "/logbook", icon: "car", title: "Add your car", detail: "Make, model and starting odometer" }
     : !setup.earnings ? { key: "s-earn", href: "/income", icon: "income", title: "Add your first week of earnings" }
     : !setup.receipt ? { key: "s-rec", href: "/expenses", icon: "receipt", title: "Snap your first receipt" } : null;
@@ -109,6 +110,41 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
     ...(missing ? [{ key: "rcpt", href: "/expenses", icon: "receipt", title: `${missing} expense${missing === 1 ? "" : "s"} missing a receipt` }] : []),
     ...reminders.filter((r) => r.tone !== "warn").map((r) => ({ key: r.key, href: r.href, icon: remIcon(r.key), title: r.title, detail: r.detail })),
   ].slice(0, 3);
+  // ---- Phone home: this week, what's coming up, what was logged lately ----
+  const DAYS = ["M", "T", "W", "T", "F", "S", "S"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const shortDate = (iso: string) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]}`;
+  const until = (iso: string) => { const n = Math.round((Date.parse(iso) - Date.parse(today)) / 86400000);
+    return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n > 1 && n < 7 ? `In ${n} days · ${shortDate(iso)}` : shortDate(iso); };
+  const y0 = Number(fy.slice(0, 4));
+  const basDue = [`${y0}-10-28`, `${y0 + 1}-02-28`, `${y0 + 1}-04-28`, `${y0 + 1}-07-28`][cq];
+  const monday = mondayOf(today), sunday = addDays(monday, 6);
+  const [{ data: weekTrips }, { data: rInc }, { data: rExp }, { data: rTrip }] = await Promise.all([
+    supabase.from("trips").select("date,end_date,odo_start,odo_end").lte("date", sunday).gte("date", addDays(monday, -7)),
+    supabase.from("income_entries").select("id,platform,start_date,end_date,lines,created_at").order("created_at", { ascending: false }).limit(4),
+    supabase.from("expenses").select("id,date,description,category,amount,created_at").order("created_at", { ascending: false }).limit(4),
+    supabase.from("trips").select("id,date,odo_start,odo_end,purpose,created_at").order("created_at", { ascending: false }).limit(4),
+  ]);
+  const drove = (d: string) => (weekTrips ?? []).some((t) => t.date <= d && (t.end_date ?? t.date) >= d);
+  const week: Day[] = DAYS.map((letter, i) => { const date = addDays(monday, i);
+    return { date, letter, n: Number(date.slice(8, 10)), today: date === today, drove: drove(date), due: date === basDue ? `BAS Q${cq + 1} due` : null }; });
+  const thisWeek = (weekTrips ?? []).filter((t) => t.date >= monday);
+  const weekKm = Math.round(thisWeek.reduce((s, t) => s + (Number(t.odo_end) - Number(t.odo_start)), 0));
+  const upcoming: Upcoming[] = [
+    { key: "bas", href: "/bas", icon: "bas", title: `BAS Q${cq + 1} · ${cur.net < 0 ? "GST refund" : "GST to pay"}`, when: until(basDue), amount: Math.abs(cur.net), tone: "warn" as const, note: "estimate" },
+    ...(remRecurring ?? []).map((r, i) => { const d = nextDue(r.start_date, r.frequency as Frequency, today, r.end_date);
+      return d ? { key: `r${i}`, href: "/expenses", icon: r.category.startsWith("Car") ? "car" : "receipt", title: r.description || r.category, when: until(d), date: d,
+        amount: Number(r.amount), tone: r.category.startsWith("Car") ? "car" as const : "plain" as const, note: r.frequency } : null; })
+      .filter((u): u is NonNullable<typeof u> => !!u && u.date <= addDays(today, 31)).sort((a, b) => a.date.localeCompare(b.date)),
+  ].slice(0, 4);
+  const sum = (o: Record<string, unknown>) => Object.values(o ?? {}).reduce<number>((t, v) => t + (Number(v) || 0), 0);
+  const recent: Activity[] = [
+    ...(rInc ?? []).map((e) => ({ at: e.created_at, a: { key: `i${e.id}`, href: "/income", kind: "income" as const, title: `${e.platform} earnings`,
+      sub: e.end_date && e.end_date !== e.start_date ? `${shortDate(e.start_date)} – ${shortDate(e.end_date)}` : shortDate(e.start_date), value: `+${aud(sum(e.lines))}` } })),
+    ...(rExp ?? []).map((x) => ({ at: x.created_at, a: { key: `e${x.id}`, href: "/expenses", kind: "expense" as const, title: x.description || x.category,
+      sub: `${x.category} · ${shortDate(x.date)}`, value: `−${aud(Number(x.amount))}` } })),
+    ...(rTrip ?? []).map((t) => ({ at: t.created_at, a: { key: `t${t.id}`, href: "/logbook", kind: "trip" as const, title: t.purpose === "rideshare" ? "Shift" : "Trip",
+      sub: shortDate(t.date), value: `${Math.round(Number(t.odo_end) - Number(t.odo_start)).toLocaleString("en-AU")} km` } })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5).map((x) => x.a);
   const pastYears = history.filter((h) => h.source !== "Kerbside (this year)")
     .map((h) => ({ fy: h.fy, net: h.net, gross: h.business, expenses: h.expenses, wages: h.wages, source: h.source }));
 
@@ -161,34 +197,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         </Link>
       </div>
 
-      {/* Phones: what needs doing, two quick actions and this quarter's GST, nothing more */}
-      <div className="space-y-3 lg:hidden">
-        {todos.length > 0 && (
-          <section className="card !py-3">
-            <h2 className="mb-1 text-sm font-medium text-mute">Needs attention</h2>
-            <ul className="divide-y divide-wash-2">
-              {todos.map((r) => (
-                <li key={r.key}>
-                  <Link href={r.href} className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-2.5">
-                    <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${r.warn ? "bg-warn text-black" : "bg-wash-2"}`}><Icon name={r.icon} size={17} /></span>
-                    <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{r.title}</span>{r.detail && <span className="block truncate text-[13px] text-mute">{r.detail}</span>}</span>
-                    <Icon name="chevron" size={16} className="text-mute-2" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        <div className="grid grid-cols-2 gap-3">
-          <Link href="/income" className="card flex flex-col items-center gap-1 !py-4 text-sm font-medium"><Icon name="income" size={22} />Add earnings</Link>
-          <Link href="/expenses" className="card flex flex-col items-center gap-1 !py-4 text-sm font-medium"><Icon name="plus" size={22} />Add expense</Link>
-        </div>
-        <Link href="/bas" className="card flex items-center justify-between !py-3">
-          <span><span className="block text-xs text-mute">Q{cq + 1} · {cur.net < 0 ? "GST refund" : "GST to pay"} · due {BAS_DUE[cq]}</span>
-            <span className={`block text-xl font-bold tabular-nums ${cur.net < 0 ? "text-pos" : ""}`}>{aud(Math.abs(cur.net))}</span></span>
-          <span className="flex items-center gap-1 text-sm font-medium">BAS<Icon name="chevron" size={16} /></span>
-        </Link>
-      </div>
+      {/* Phones: this week, quick actions, to-dos, what's coming up and what you logged */}
+      <MobileHome week={week} shifts={thisWeek.length} km={weekKm} todos={todos} upcoming={upcoming} recent={recent} />
 
       <MobileFold label="More stats: charts, quarters, km and reports">
       <div className="grid gap-4 lg:grid-cols-5">
