@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { Logo } from "@/components/Logo";
@@ -25,7 +26,7 @@ export default function Forgot() {
   return (
     <main className="fixed inset-0 z-40 overflow-y-auto bg-white">
       <div className="mx-auto max-w-sm px-6 py-16">
-        <Logo size={36} className="mb-10" />
+        <Link href="/" aria-label="Kerbside home" className="mb-10 inline-block"><Logo size={36} /></Link>
         <h1 className="text-[2rem] leading-tight font-bold tracking-[-0.02em]">Reset your password</h1>
         {sent ? (
           <p className="mt-4 rounded-xl bg-wash p-4 text-sm">If there’s an account for that email, we’ve sent a link to reset the password. Check your inbox (and spam folder).</p>

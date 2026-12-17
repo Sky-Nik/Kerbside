@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -25,7 +26,7 @@ export default function ResetPassword() {
   return (
     <main className="fixed inset-0 z-40 overflow-y-auto bg-white">
       <div className="mx-auto max-w-sm px-6 py-16">
-        <Logo size={36} className="mb-10" />
+        <Link href="/" aria-label="Kerbside home" className="mb-10 inline-block"><Logo size={36} /></Link>
         <h1 className="text-[2rem] leading-tight font-bold tracking-[-0.02em]">Choose a new password</h1>
         <form onSubmit={submit} className="mt-8 space-y-4">
           <label className="field">New password<input name="password" type="password" required minLength={8} autoComplete="new-password" placeholder="At least 8 characters" /></label>
